@@ -1052,6 +1052,30 @@ img {
 }
 
 /* 5. 近期文章速览卡 */
+.bento-latest [hidden] { display: none; }
+
+.post-shuffle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-full);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.74rem;
+  padding: 0.25rem 0.5rem;
+  cursor: pointer;
+}
+
+.post-shuffle:hover, .post-shuffle:focus-visible {
+  color: var(--text-primary);
+  border-color: var(--alice-300);
+}
+
+.bento-latest .bento-card-header { flex-wrap: wrap; }
+.bento-latest .bento-card-title { flex-basis: max-content; }
+
 .bento-latest-list {
   display: flex;
   flex-direction: column;
@@ -6959,4 +6983,3 @@ html.swarm-running .reveal-stagger > * {
     display: none;
   }
 }
-

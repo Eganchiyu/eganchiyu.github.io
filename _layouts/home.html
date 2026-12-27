@@ -166,13 +166,21 @@ layout: default
         <div class="bento-card-header">
           <span class="bento-card-icon">📡</span>
           <h2 class="bento-card-title">近期文章速览</h2>
+          {% if site.posts.size > 3 %}
+          <button type="button" class="post-shuffle" hidden title="从归档里随机抽取三篇文章">
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 6h2c6 0 8 12 14 12h2m-3-3 3 3-3 3M3 18h2c2 0 3-1 5-3m4-6c2-2 3-3 5-3h2m-3-3 3 3-3 3"/>
+            </svg>
+            换一批
+          </button>
+          {% endif %}
           <a href="{{ '/year-archive/' | relative_url }}" class="bento-card-more">归档 →</a>
         </div>
-        <div class="bento-latest-list">
-          {% for post in site.posts limit:3 %}
-          <a href="{{ post.url | relative_url }}" class="bento-latest-item">
+        <div class="bento-latest-list" aria-live="polite" aria-atomic="true">
+          {% for post in site.posts %}
+          <a href="{{ post.url | relative_url }}" class="bento-latest-item" title="{{ post.title | escape }}"{% if forloop.index > 3 %} hidden{% endif %}>
             <span class="latest-item-date">{{ post.date | date: "%m-%d" }}</span>
-            <span class="latest-item-title">{{ post.title }}</span>
+            <span class="latest-item-title">{{ post.title | escape }}</span>
             {% if post.categories.size > 0 %}
             <span class="latest-item-cat">{{ post.categories | first }}</span>
             {% endif %}

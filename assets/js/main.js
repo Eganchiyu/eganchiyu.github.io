@@ -2659,6 +2659,7 @@ try {
         return;
       }
 
+      this.initPostShuffle();
       const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const urlParams = new URLSearchParams(window.location.search);
       const forceIntro = urlParams.get('intro') === '1';
@@ -2676,9 +2677,48 @@ try {
       }
     },
 
+    initPostShuffle() {
+      const card = document.querySelector('.bento-latest');
+      const button = card?.querySelector('.post-shuffle');
+      if (!button) return;
+      const list = card.querySelector('.bento-latest-list');
+      const heading = card.querySelector('.bento-card-title');
+      const originalTitle = heading.textContent;
+      const posts = Array.from(list.children);
+      const latest = posts.slice(0, 3);
+      list.replaceChildren(...latest);
+      button.hidden = false;
+      let deck = null;
+      button.addEventListener('click', () => {
+        if (document.documentElement.classList.contains('swarm-running')) this.skip();
+        // 每轮不重复，翻完归档后回到最新三篇。
+        if (!deck) {
+          deck = posts.slice(3);
+          for (let i = deck.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [deck[i], deck[j]] = [deck[j], deck[i]];
+          }
+        }
+        const showLatest = !deck.length;
+        const batch = showLatest ? latest : deck.splice(0, 3);
+        if (showLatest) deck = null;
+        heading.textContent = showLatest ? originalTitle : '随机拾光';
+        button.lastChild.textContent = !showLatest && !deck.length ? '看最新' : '换一批';
+        button.title = !showLatest && !deck.length ? '返回近期文章' : '随机翻阅旧文章';
+        list.replaceChildren(...batch);
+        batch.forEach((post, i) => {
+          post.hidden = false;
+          if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            post.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }],
+              { duration: 360, delay: 55 * i, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'backwards' });
+          }
+        });
+      });
+    },
+
     collectTargets() {
       const structuralTasks = [];
-      const detailTasks = [];
+      const lanes = new Map();
       const vh = window.innerHeight;
 
       const createTask = (el, type, metaLabel, parentTask = null) => {
@@ -2715,9 +2755,14 @@ try {
         return t;
       };
 
+      const rows = new Map();
       const pushDetail = (el, type, metaLabel, parentTask = null) => {
-        const t = createTask(el, type, metaLabel, parentTask);
-        if (t) detailTasks.push(t);
+        const row = el?.parentElement.closest('.stat, .bento-focus-item, .bento-latest-item');
+        const t = createTask(el, type, metaLabel, rows.get(row) || parentTask);
+        if (t) {
+          if (!lanes.has(parentTask)) lanes.set(parentTask, []);
+          lanes.get(parentTask).push(t);
+        }
         return t;
       };
 
@@ -2753,33 +2798,44 @@ try {
       pushDetail(document.querySelector('.bento-profile .avatar-wrapper'), 'box', 'Avatar', profileCardTask);
       pushDetail(document.querySelector('.bento-profile .avatar-name'), 'type', 'Name', profileCardTask);
       pushDetail(document.querySelector('.bento-profile .avatar-role'), 'type', 'Role', profileCardTask);
-      pushDetail(document.querySelector('.bento-profile .avatar-tags'), 'place', 'Skills', profileCardTask);
-      document.querySelectorAll('.bento-profile .avatar-stats .stat').forEach((stat, idx) => {
-        pushDetail(stat, 'place', `Stat-${idx + 1}`, profileCardTask);
-      });
+      // 同一列的字段隔行编排，避免光标标签遮住同一条记录。
+      const fields = (card, selector, label, type = 'place') => {
+        card?.el.querySelectorAll(selector).forEach((el, i) => {
+          const task = pushDetail(el, type, `${label}-${i + 1}`, card);
+          if (task && type === 'box') rows.set(el, task);
+        });
+      };
+      fields(profileCardTask, '.avatar-mini-tag', 'Skill');
+      fields(profileCardTask, '.stat', 'Stat', 'box');
+      fields(profileCardTask, '.stat-number', 'Count');
+      fields(profileCardTask, '.stat-label', 'Label', 'type');
+      for (const card of [techCardTask, focusCardTask, latestCardTask]) {
+        fields(card, '.bento-card-title', 'Title', 'type');
+        fields(card, '.bento-card-icon', 'Icon');
+        fields(card, '.bento-card-badge, .bento-card-more, .post-shuffle', 'Action');
+      }
+      fields(techCardTask, '.tech-group-label', 'Group', 'type');
+      fields(techCardTask, '.tech-pill', 'Tool');
+      fields(focusCardTask, '.bento-focus-item', 'Row', 'box');
+      fields(focusCardTask, '.focus-index', 'Index');
+      fields(focusCardTask, '.focus-desc', 'Detail', 'type');
+      fields(focusCardTask, '.focus-name', 'Topic', 'type');
+      fields(latestCardTask, '.bento-latest-item', 'Row', 'box');
+      fields(latestCardTask, '.latest-item-date', 'Date');
+      fields(latestCardTask, '.latest-item-title', 'Post', 'type');
+      fields(latestCardTask, '.latest-item-cat', 'Category');
 
-      // 3. 技术栈卡内部
-      pushDetail(document.querySelector('.bento-tech .bento-card-header'), 'place', 'Header', techCardTask);
-      document.querySelectorAll('.bento-tech .bento-tech-row').forEach((row, idx) => {
-        pushDetail(row, 'place', `Tech-${idx + 1}`, techCardTask);
-      });
-
-      // 4. 探索方向卡内部
-      pushDetail(document.querySelector('.bento-focus .bento-card-header'), 'place', 'Header', focusCardTask);
-      document.querySelectorAll('.bento-focus .bento-focus-item').forEach((item, idx) => {
-        pushDetail(item, 'place', `Focus-${idx + 1}`, focusCardTask);
-      });
-
-      // 5. 近期更新卡内部
-      pushDetail(document.querySelector('.bento-latest .bento-card-header'), 'place', 'Header', latestCardTask);
-      document.querySelectorAll('.bento-latest .bento-latest-item').forEach((item, idx) => {
-        pushDetail(item, 'place', `Post-${idx + 1}`, latestCardTask);
-      });
-
-      // 6. 首屏底部滚动引导条
-      pushDetail(document.querySelector('.hero-scroll-hint'), 'place', 'Scroll-Hint', null);
-
-      return [...structuralTasks, ...detailTasks];
+      // 按卡片轮流入队；每项仍等待自己的父框完成。
+      const tasks = [...structuralTasks];
+      while (lanes.size) {
+        for (const [card, lane] of lanes) {
+          tasks.push(lane.shift());
+          if (!lane.length) lanes.delete(card);
+        }
+      }
+      const hint = createTask(document.querySelector('.hero-scroll-hint'), 'place', 'Scroll');
+      if (hint) tasks.push(hint);
+      return tasks;
     },
 
     prepareAllPostsGridImmediately() {
@@ -2823,23 +2879,9 @@ try {
       // 确保骨架屏直接替换为真实文章网格且消除 reveal 偏移以便精准测量坐标
       this.prepareAllPostsGridImmediately();
 
-      // 在清空任何文本前先一次性采集所有目标的真实几何尺寸，防止宽度/高度塌陷
+      // 保留原文及其排版，只裁切绘制区域，省略号、换行和 flex 宽度不会跳动。
       const tasks = this.collectTargets();
-      tasks.forEach((task) => {
-        if (task.type === 'type') {
-          if (!task.el.dataset.swarmOrigText) {
-            task.el.dataset.swarmOrigText = task.el.textContent.trim();
-          }
-          task.origText = task.el.dataset.swarmOrigText;
-          // 保持原有宽高占位，避免打字过程中布局跳动或文字溢出
-          task.el.style.minHeight = `${Math.round(task.cachedRect.height)}px`;
-          task.el.style.minWidth = `${Math.round(task.cachedRect.width)}px`;
-          task.el.textContent = '';
-          task.el.classList.add('swarm-target-hidden');
-        } else {
-          task.el.classList.add('swarm-target-hidden');
-        }
-      });
+      tasks.forEach(({ el }) => el.classList.add('swarm-target-hidden'));
 
       document.documentElement.classList.remove('swarm-intro-preparing');
 
@@ -2977,7 +3019,7 @@ try {
           angle,
           orbitRadius: 44 + (index % 4) * 22,
           orbitSpeed: (index % 2 === 0 ? 1 : -1) * (2.5 + (index % 3) * 0.45),
-          speedFactor: 0.88 + (index % 4) * 0.1,
+          speedFactor: 0.92 + (index % 4) * 0.1,
           tool: 'arrow',
           busy: false,
           retired: false
@@ -3090,7 +3132,7 @@ try {
         agent,
         exitX,
         exitY,
-        560 + (agent.id % 3) * 70,
+        520 + (agent.id % 3) * 65,
         (ease) => {
           const alpha = Math.max(0, 1 - Math.pow(ease, 2));
           agent.el.style.opacity = alpha.toFixed(2);
@@ -3126,13 +3168,13 @@ try {
 
       const updateHudProgress = () => {
         if (!this.hudStatus || !this.hudBar) return;
-        const pct = Math.min(100, Math.round((completedLayers / totalLayers) * 100));
+        const pct = Math.min(100, 10 + Math.round((completedLayers / totalLayers) * 90));
         this.hudStatus.innerHTML = `<strong>${agents.length} 羁绊</strong> · ${completedLayers} / ${totalLayers} layers`;
         this.hudBar.style.width = `${pct}%`;
       };
 
       // ==========================================
-      // 阶段 1：中心风暴螺旋集结 (0 ~ 680ms，紧凑旋入不减速停滞)
+      // 阶段 1：中心风暴螺旋集结 (0 ~ 1980ms，紧凑旋入不减速停滞)
       // ==========================================
       const vw = window.innerWidth;
       const vh = window.innerHeight;
@@ -3142,7 +3184,7 @@ try {
       await new Promise((resolve) => {
         let elapsed = 0;
         let last = performance.now();
-        const duration = 680;
+        const duration = 1980;
 
         const vortexStep = (now) => {
           if (!this.isAlive(run)) return resolve();
@@ -3232,9 +3274,9 @@ try {
       const buildArtboardTask = async (leadAgent) => {
         leadAgent.busy = true;
         this.setAgentTool(leadAgent, 'crosshair', 'Artboard');
-        await this.moveAgentTo(leadAgent, abLeft, abTop, 240);
+        await this.moveAgentTo(leadAgent, abLeft, abTop, 345);
         if (!this.isAlive(run)) return;
-        await this.moveAgentTo(leadAgent, abLeft + abWidth, abTop + abHeight, 360, (ease) => {
+        await this.moveAgentTo(leadAgent, abLeft + abWidth, abTop + abHeight, 525, (ease) => {
           const curRect = contentGridEl.getBoundingClientRect();
           const curL = Math.round(curRect.left);
           const curT = Math.round(curRect.top);
@@ -3246,6 +3288,7 @@ try {
           artboard.style.height = `${curH}px`;
           if (artboardTag) artboardTag.textContent = `${curW} × ${curH}`;
         });
+        if (!this.isAlive(run)) return;
         this.spawnRipple(abLeft + abWidth, abTop + abHeight, leadAgent.color);
         leadAgent.busy = false;
         this.setAgentTool(leadAgent, 'arrow');
@@ -3263,7 +3306,7 @@ try {
         agent.busy = true;
 
         // 首个任务直接在空中通过不同的飞行时长形成错落感，不在原地停顿等待！
-        const extraFlight = isFirstTask ? (agent.id % 6) * 42 : 0;
+        const extraFlight = isFirstTask ? (agent.id % 6) * 40 : 0;
 
         const liveRect = task.el.getBoundingClientRect();
         const initRect = liveRect.width >= 4 ? liveRect : (task.cachedRect || liveRect);
@@ -3275,7 +3318,7 @@ try {
         if (task.type === 'box') {
           // 【拉框生成模式】：采用 clip-path 揭开元素，不缩放元素盒子本身，保证选区框与真实边缘 100% 重合
           this.setAgentTool(agent, 'crosshair', task.metaLabel);
-          await this.moveAgentTo(agent, Math.round(initRect.left), Math.round(initRect.top), 290 + extraFlight);
+          await this.moveAgentTo(agent, Math.round(initRect.left), Math.round(initRect.top), 540 + extraFlight);
           if (task.parentPromise) await task.parentPromise;
           if (!this.isAlive(run)) {
             if (task.markDone) task.markDone();
@@ -3301,7 +3344,7 @@ try {
             agent,
             Math.round(targetRect.right),
             Math.round(targetRect.bottom),
-            380,
+            720,
             (ease) => {
               // 每帧实时读取最新位置（兼容用户手动滚动），与真实卡片边界零误差贴合
               const curRect = task.el.getBoundingClientRect();
@@ -3328,21 +3371,22 @@ try {
             'outQuart'
           );
 
+          if (!this.isAlive(run)) return;
           task.el.style.clipPath = '';
           task.el.style.opacity = '';
           const endRect = task.el.getBoundingClientRect();
           this.spawnRipple(Math.round(endRect.right), Math.round(endRect.bottom), agent.color);
 
           wf.style.opacity = '0';
-          setTimeout(() => wf.remove(), 240);
+          setTimeout(() => wf.remove(), 220);
         } else if (task.type === 'type') {
           // 【打字机生成模式】：逐字敲击与蓝色高亮选区，严格在所属卡片完成后执行
-          this.setAgentTool(agent, 'ibeam', 'Typing');
+          this.setAgentTool(agent, 'ibeam', task.metaLabel);
           await this.moveAgentTo(
             agent,
             Math.round(initRect.left + 4),
             Math.round(initRect.top + initRect.height * 0.5),
-            270 + extraFlight
+            (250 + extraFlight) * 2
           );
           if (task.parentPromise) await task.parentPromise;
           if (!this.isAlive(run)) {
@@ -3352,36 +3396,48 @@ try {
 
           task.el.classList.remove('swarm-target-hidden');
           task.el.classList.add('swarm-text-highlight');
-          const fullText = task.origText || '';
-          const len = fullText.length;
-          const typeDuration = Math.min(1350, Math.max(400, len * 42));
-
-          const curRect = task.el.getBoundingClientRect();
-          const spanWidth = Math.max(curRect.width, task.cachedRect ? task.cachedRect.width : 48);
-          await this.moveAgentTo(
-            agent,
-            Math.round(curRect.left + Math.min(spanWidth, Math.max(48, len * 13))),
-            Math.round(curRect.top + curRect.height * 0.5),
-            typeDuration,
+          const el = task.el;
+          const len = Array.from(el.textContent.trim()).length;
+          const typeDuration = Math.min(1100, Math.max(380, len * 38)) * 2;
+          const rect = el.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          // 中英文、表情和省略号可能在同一行产生多个文字片段。
+          const lines = [];
+          for (const fragment of range.getClientRects()) {
+            if (!fragment.width || fragment.left >= rect.right) continue;
+            const prev = lines[lines.length - 1];
+            if (prev && fragment.top < prev.bottom - 1) {
+              prev.right = Math.max(prev.right, fragment.right);
+            } else {
+              lines.push(fragment.toJSON());
+            }
+          }
+          if (!lines.length) lines.push(rect);
+          const last = lines[lines.length - 1] || rect;
+          const endX = Math.min(rect.right, last.right);
+          el.style.clipPath = 'inset(0 100% 0 0)';
+          await this.moveAgentTo(agent, endX, last.top + last.height / 2, typeDuration,
             (_ease, _cx, _cy, rawT) => {
-              const charCount = Math.max(1, Math.round(len * rawT));
-              task.el.textContent = fullText.slice(0, charCount);
-            },
-            'outQuart'
-          );
-
-          task.el.textContent = fullText;
-          task.el.style.minHeight = '';
-          task.el.style.minWidth = '';
+              const progress = Math.ceil(rawT * len) / (len || 1);
+              const row = Math.max(0, Math.ceil(progress * lines.length) - 1);
+              const line = lines[row] || rect;
+              const x = line.left - rect.left + (Math.min(line.right, rect.right) - line.left) * (progress * lines.length - row);
+              const top = row ? line.top - rect.top : 0;
+              const bottom = lines[row + 1] ? lines[row + 1].top - rect.top : rect.height;
+              el.style.clipPath = `polygon(0 0,100% 0,100% ${top}px,${x}px ${top}px,${x}px ${bottom}px,0 ${bottom}px)`;
+            });
+          if (!this.isAlive(run)) return;
+          el.style.clipPath = '';
           setTimeout(() => {
-            task.el.classList.remove('swarm-text-highlight');
-          }, 260);
+            if (this.isAlive(run)) el.classList.remove('swarm-text-highlight');
+          }, 240);
         } else {
           // 【快速安放组件模式】
           this.setAgentTool(agent, 'hand', task.metaLabel);
           const targetX = Math.round(initRect.left + initRect.width * 0.5);
           const targetY = Math.round(initRect.top + initRect.height * 0.5);
-          await this.moveAgentTo(agent, targetX, targetY, 260 + extraFlight);
+          await this.moveAgentTo(agent, targetX, targetY, (240 + extraFlight) * 2);
           if (task.parentPromise) await task.parentPromise;
           if (!this.isAlive(run)) {
             if (task.markDone) task.markDone();
@@ -3404,10 +3460,11 @@ try {
           task.el.classList.add('swarm-target-building');
           task.el.classList.remove('swarm-target-hidden');
 
-          await this.wait(140);
+          await this.wait(260);
+          if (!this.isAlive(run)) return;
           agent.el.classList.remove('is-clicking');
           wf.style.opacity = '0';
-          setTimeout(() => wf.remove(), 220);
+          setTimeout(() => wf.remove(), 200);
         }
 
         if (task.markDone) task.markDone();
@@ -3477,7 +3534,7 @@ try {
         this.hudReplayBtn.style.display = 'inline-flex';
       }
 
-      await this.wait(300);
+      await this.wait(260);
       if (!this.isAlive(run)) return;
 
       if (this.stage) {
@@ -3488,7 +3545,7 @@ try {
 
       this.autoHideTimer = setTimeout(() => {
         this.cleanup(false);
-      }, 3800);
+      }, 3200);
     },
 
     // 结尾演出：「爱」小鼠从屏幕右侧衔着重播图标登场，精准放入顶栏槽位（歪着），
@@ -3502,7 +3559,7 @@ try {
       const color = '#f43f5e';
       // 从屏幕右侧外飞入
       const startX = vw + 90;
-      const startY = vh * 0.62;
+      const startY = vh * 0.58;
 
       const el = document.createElement('div');
       el.className = 'swarm-cursor';
@@ -3528,7 +3585,7 @@ try {
         angle: 0,
         orbitRadius: 0,
         orbitSpeed: 0,
-        speedFactor: 1.06,
+        speedFactor: 1.08,
         tool: 'arrow',
         busy: false,
         retired: false
@@ -3554,7 +3611,7 @@ try {
       requestAnimationFrame(() => {
         if (el.isConnected) el.style.opacity = '1';
       });
-      await this.wait(90);
+      await this.wait(80);
       if (!this.isAlive(run)) {
         carry.remove();
         el.remove();
@@ -3564,9 +3621,9 @@ try {
       // 1) 曲线平滑飞到顶栏，把图标对准放入槽位（先歪着）
       await this.moveAgentTo(
         agent,
-        Math.round(btnCx + 46),
-        Math.round(btnCy + 12),
-        640,
+        Math.round(btnCx + 42),
+        Math.round(btnCy + 10),
+        580,
         (ease, x, y) => placeCarry(x + 16, y + 6, 22, 1.05),
         'inOutQuart'
       );
@@ -3579,7 +3636,7 @@ try {
       const fromX = agent.x + 16;
       const fromY = agent.y + 6;
       await new Promise((resolve) => {
-        const duration = 230;
+        const duration = 210;
         const t0 = performance.now();
         const step = (now) => {
           if (!this.isAlive(run)) return resolve();
@@ -3589,7 +3646,7 @@ try {
             fromX + (btnCx - fromX) * ease,
             fromY + (btnCy - fromY) * ease,
             22,
-            1.05 - 0.35 * ease,
+            1.05 - 0.3 * ease,
             1 - ease
           );
           if (t < 1) requestAnimationFrame(step);
@@ -3606,18 +3663,18 @@ try {
       // 2) 平滑曲线退开一小段（向右下绕出去）
       await this.moveAgentTo(
         agent,
-        Math.round(btnCx + 150),
-        Math.round(btnCy + 66),
-        430,
+        Math.round(btnCx + 135),
+        Math.round(btnCy + 58),
+        380,
         null,
         'inOutQuart'
       );
       if (!this.isAlive(run)) return;
-      await this.wait(120);
+      await this.wait(100);
       if (!this.isAlive(run)) return;
 
       // 3) 从右侧冲刺撞击图标，把它撞正
-      await this.moveAgentTo(agent, Math.round(btnCx + 13), Math.round(btnCy + 2), 190, null, 'inOutQuart');
+      await this.moveAgentTo(agent, Math.round(btnCx + 12), Math.round(btnCy + 2), 180, null, 'inOutQuart');
       if (!this.isAlive(run)) return;
       el.classList.add('is-clicking');
       this.spawnRipple(Math.round(btnCx), Math.round(btnCy), color);
@@ -3625,13 +3682,13 @@ try {
       replayBtn.classList.remove('is-tilted');
 
       // 4) 自己被撞得往斜下弹开
-      await this.moveAgentTo(agent, Math.round(btnCx + 112), Math.round(btnCy + 96), 240, null, 'outQuart');
+      await this.moveAgentTo(agent, Math.round(btnCx + 105), Math.round(btnCy + 88), 220, null, 'outQuart');
       el.classList.remove('is-clicking');
       if (!this.isAlive(run)) return;
       setTimeout(() => replayBtn.classList.remove('is-springing'), 420);
 
       // 5) 停顿几毫秒，撤离现场
-      await this.wait(340);
+      await this.wait(280);
       if (!this.isAlive(run)) return;
 
       this.setAgentTool(agent, 'arrow');
@@ -3639,7 +3696,7 @@ try {
         agent,
         vw + 80,
         vh + 80,
-        520,
+        480,
         (ease) => {
           el.style.opacity = Math.max(0, 1 - Math.pow(ease, 2)).toFixed(2);
         },
@@ -3683,11 +3740,6 @@ try {
         el.style.transform = '';
         el.style.transformOrigin = '';
         el.style.clipPath = '';
-        el.style.minHeight = '';
-        el.style.minWidth = '';
-        if (el.dataset.swarmOrigText) {
-          el.textContent = el.dataset.swarmOrigText;
-        }
       });
 
       this.prepareAllPostsGridImmediately();
